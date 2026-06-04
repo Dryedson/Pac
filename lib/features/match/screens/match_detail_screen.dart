@@ -26,6 +26,7 @@ import 'package:pelada_dos_amigos_cristaos/features/awards/models/award_model.da
 import 'package:pelada_dos_amigos_cristaos/features/awards/repository/award_repository.dart';
 import 'package:pelada_dos_amigos_cristaos/shared/constants/app_constants.dart';
 import 'package:pelada_dos_amigos_cristaos/shared/widgets/cartoon_avatar.dart';
+import 'package:pelada_dos_amigos_cristaos/features/awards/screens/award_celebration_screen.dart';
 
 /// Provider local — contagem de gols por jogador na partida ativa.
 /// Mapa: playerId → quantidade de gols.
@@ -894,11 +895,53 @@ class _FinishMatchSheetState extends ConsumerState<_FinishMatchSheet> {
       ref.read(goalCountProvider.notifier).clear();
 
       if (mounted) {
+        // Monta lista de premiados para a tela de celebração
+        final awardDataList = <AwardData>[];
+
+        // Artilheiros — todos com ≥3 gols
+        for (final scorer in topScorers) {
+          final goals = widget.goalCounts[scorer.id] ?? 0;
+          awardDataList.add(AwardData(
+            type: AwardType.topScorer,
+            player: scorer,
+            extraInfo: '$goals gols na noite',
+          ));
+        }
+
+        // Melhor goleiro
+        if (_selectedGoalkeeper != null) {
+          awardDataList.add(AwardData(
+            type: AwardType.bestGoalkeeper,
+            player: _selectedGoalkeeper!,
+          ));
+        }
+
+        // Bola murcha
+        if (_selectedBolaMurcha != null) {
+          awardDataList.add(AwardData(
+            type: AwardType.bolaMurcha,
+            player: _selectedBolaMurcha!,
+          ));
+        }
+
+        // Captura referência ao GoRouter ANTES de fechar o BottomSheet
+        // Após Navigator.pop, o context do BottomSheet fica inválido
+        final router = GoRouter.of(context);
+
+        // Fecha o BottomSheet
         Navigator.pop(context);
-        context.go('/matches');
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Pelada encerrada com sucesso!'),
-          backgroundColor: AppTheme.gold));
+
+        // Navega para a tela de celebração com os banners
+        // Usa a referência salva do router (context já está desativado)
+        if (awardDataList.isNotEmpty) {
+          router.pushReplacement(
+            '/matches/${widget.matchId}/celebration',
+            extra: awardDataList,
+          );
+        } else {
+          // Se não houve nenhum premiado, volta para a lista
+          router.go('/matches');
+        }
       }
     } catch (e) {
       setState(() => _saving = false);

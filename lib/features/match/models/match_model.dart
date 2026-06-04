@@ -25,6 +25,9 @@ class MatchModel {
   /// Quantidade de jogadores por time nesta noite (5 ou 6)
   final int playersPerTeam;
 
+  /// Quantidade de times na partida (2, 3 ou 4)
+  final int teamCount;
+
   /// Status atual da partida
   final MatchStatus status;
 
@@ -38,6 +41,7 @@ class MatchModel {
     required this.id,
     required this.date,
     required this.playersPerTeam,
+    this.teamCount = 4,
     this.status = MatchStatus.setup,
     this.notes,
     required this.createdAt,
@@ -49,6 +53,7 @@ class MatchModel {
       id: json['id'] as String,
       date: DateTime.parse(json['date'] as String),
       playersPerTeam: json['players_per_team'] as int,
+      teamCount: json['team_count'] as int? ?? 4,
       status: MatchStatus.values.firstWhere(
         (e) => e.name == (json['status'] as String? ?? 'setup'),
         orElse: () => MatchStatus.setup,
@@ -64,6 +69,7 @@ class MatchModel {
       'id': id,
       'date': date.toIso8601String(),
       'players_per_team': playersPerTeam,
+      'team_count': teamCount,
       'status': status.name,
       'notes': notes,
       'created_at': createdAt.toIso8601String(),
@@ -75,6 +81,7 @@ class MatchModel {
     String? id,
     DateTime? date,
     int? playersPerTeam,
+    int? teamCount,
     MatchStatus? status,
     String? notes,
     DateTime? createdAt,
@@ -83,6 +90,7 @@ class MatchModel {
       id: id ?? this.id,
       date: date ?? this.date,
       playersPerTeam: playersPerTeam ?? this.playersPerTeam,
+      teamCount: teamCount ?? this.teamCount,
       status: status ?? this.status,
       notes: notes ?? this.notes,
       createdAt: createdAt ?? this.createdAt,

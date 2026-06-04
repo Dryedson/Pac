@@ -20,6 +20,9 @@ class _NewMatchScreenState extends ConsumerState<NewMatchScreen> {
   /// Quantidade de jogadores por time selecionada (5 ou 6)
   int _playersPerTeam = 6;
 
+  /// Quantidade de times selecionada (2, 3 ou 4)
+  int _teamCount = 4;
+
   /// Controlador do campo de observações
   final _notesController = TextEditingController();
 
@@ -53,6 +56,52 @@ class _NewMatchScreenState extends ConsumerState<NewMatchScreen> {
             ),
             const SizedBox(height: 24),
 
+            // Seleção de quantidade de times
+            Text(
+              'Quantidade de Times',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Quantos times serão formados esta noite?',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Colors.grey,
+                  ),
+            ),
+            const SizedBox(height: 16),
+
+            // Botões de seleção: 2, 3 ou 4 times
+            Row(
+              children: [
+                Expanded(
+                  child: _TeamCountOption(
+                    count: 2,
+                    isSelected: _teamCount == 2,
+                    onTap: () => setState(() => _teamCount = 2),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _TeamCountOption(
+                    count: 3,
+                    isSelected: _teamCount == 3,
+                    onTap: () => setState(() => _teamCount = 3),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _TeamCountOption(
+                    count: 4,
+                    isSelected: _teamCount == 4,
+                    onTap: () => setState(() => _teamCount = 4),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 32),
+
             // Seleção de jogadores por time
             Text(
               'Jogadores por Time',
@@ -62,7 +111,7 @@ class _NewMatchScreenState extends ConsumerState<NewMatchScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Quantos jogadores terão em cada time esta noite?',
+              'Quantos jogadores terão em cada time?',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Colors.grey,
                   ),
@@ -109,7 +158,7 @@ class _NewMatchScreenState extends ConsumerState<NewMatchScreen> {
                   ),
                   const SizedBox(width: 12),
                   Text(
-                    'Total: ${_playersPerTeam * 4} jogadores (4 times de $_playersPerTeam)',
+                    'Total: ${_playersPerTeam * _teamCount} jogadores ($_teamCount times de $_playersPerTeam)',
                     style: const TextStyle(
                       fontWeight: FontWeight.w600,
                       color: AppTheme.gold,
@@ -172,6 +221,7 @@ class _NewMatchScreenState extends ConsumerState<NewMatchScreen> {
     try {
       final match = await ref.read(matchesProvider.notifier).createMatch(
             playersPerTeam: _playersPerTeam,
+            teamCount: _teamCount,
             notes: _notesController.text.isNotEmpty
                 ? _notesController.text
                 : null,
@@ -195,6 +245,60 @@ class _NewMatchScreenState extends ConsumerState<NewMatchScreen> {
         setState(() => _isSaving = false);
       }
     }
+  }
+}
+
+/// Widget de opção de quantidade de times (2, 3 ou 4).
+class _TeamCountOption extends StatelessWidget {
+  final int count;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _TeamCountOption({
+    required this.count,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppTheme.gold.withValues(alpha: 0.2)
+              : AppTheme.cardDark,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected ? AppTheme.gold : Colors.transparent,
+            width: 2,
+          ),
+        ),
+        child: Column(
+          children: [
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 36,
+                fontWeight: FontWeight.w900,
+                color: isSelected ? AppTheme.gold : Colors.grey,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              count == 1 ? 'time' : 'times',
+              style: TextStyle(
+                fontSize: 12,
+                color: isSelected ? AppTheme.gold : Colors.grey,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

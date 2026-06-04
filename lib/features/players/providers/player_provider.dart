@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:pelada_dos_amigos_cristaos/features/players/models/player_model.dart';
 import 'package:pelada_dos_amigos_cristaos/features/players/repository/player_repository.dart';
+import 'package:pelada_dos_amigos_cristaos/features/players/providers/players_mock.dart';
 
 /// Provider que carrega e mantém a lista de todos os jogadores.
 /// Usa AsyncNotifier para gerenciar loading, error e data automaticamente.
@@ -21,7 +22,9 @@ class PlayersNotifier extends AsyncNotifier<List<PlayerModel>> {
   @override
   Future<List<PlayerModel>> build() async {
     _repository = ref.watch(playerRepositoryProvider);
-    return _repository.getAllPlayers();
+    final players = await _repository.getAllPlayers();
+    // Fallback para dados mock quando o Supabase não está configurado
+    return players.isEmpty ? mockPlayers : players;
   }
 
   /// Adiciona um novo jogador ao sistema.
@@ -128,5 +131,7 @@ class PlayersNotifier extends AsyncNotifier<List<PlayerModel>> {
 /// Usado na tela de montagem de times.
 final activePlayersProvider = FutureProvider<List<PlayerModel>>((ref) async {
   final repository = ref.watch(playerRepositoryProvider);
-  return repository.getActivePlayers();
+  final players = await repository.getActivePlayers();
+  // Fallback para dados mock quando o Supabase não está configurado
+  return players.isEmpty ? mockPlayers : players;
 });

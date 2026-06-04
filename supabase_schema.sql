@@ -35,12 +35,15 @@ CREATE TABLE IF NOT EXISTS matches (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   date TIMESTAMPTZ NOT NULL DEFAULT NOW(),     -- Data da pelada
   players_per_team INTEGER NOT NULL DEFAULT 6, -- 5 ou 6 jogadores por time
+  team_count INTEGER NOT NULL DEFAULT 4,       -- 2, 3 ou 4 times
   status TEXT NOT NULL DEFAULT 'setup',        -- setup, inProgress, finished
   notes TEXT,                                  -- Observações opcionais
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
   -- Garante que players_per_team é 5 ou 6
   CONSTRAINT chk_players_per_team CHECK (players_per_team IN (5, 6)),
+  -- Garante que a quantidade de times é válida
+  CONSTRAINT chk_team_count CHECK (team_count IN (2, 3, 4)),
   -- Garante que o status é válido
   CONSTRAINT chk_match_status CHECK (status IN ('setup', 'inProgress', 'finished'))
 );

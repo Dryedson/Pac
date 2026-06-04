@@ -314,7 +314,7 @@ class _MatchCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${_capitalize(dayFormat.format(match.date))} • ${match.playersPerTeam} jogadores/time',
+                      '${_capitalize(dayFormat.format(match.date))} • ${match.teamCount} times de ${match.playersPerTeam}',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: Colors.grey,
                           ),

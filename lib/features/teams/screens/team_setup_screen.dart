@@ -13,6 +13,8 @@ import 'package:go_router/go_router.dart';
 import 'package:pelada_dos_amigos_cristaos/app/theme.dart';
 import 'package:pelada_dos_amigos_cristaos/features/players/models/player_model.dart';
 import 'package:pelada_dos_amigos_cristaos/features/players/providers/player_provider.dart';
+import 'package:pelada_dos_amigos_cristaos/features/players/providers/players_mock.dart';
+import 'package:pelada_dos_amigos_cristaos/features/match/providers/match_provider.dart';
 import 'package:pelada_dos_amigos_cristaos/shared/constants/app_constants.dart';
 import 'package:pelada_dos_amigos_cristaos/shared/widgets/cartoon_avatar.dart';
 
@@ -29,10 +31,29 @@ final availablePlayersProvider =
   (ref) => AvailablePlayersNotifier(),
 );
 
+/// Provider que guarda os IDs dos jogadores presentes na pelada da noite.
+/// Usado para filtrar quem realmente veio antes de montar os times.
+/// Inicialmente todos os jogadores ativos estão marcados como presentes
+/// para facilitar o uso (o usuário desmarca quem não veio).
+final matchAttendanceProvider = StateProvider<Set<String>>((ref) => {});
+
+/// Provider que controla se a seleção de presença já foi confirmada.
+/// Enquanto não confirmada, exibe a tela de checkboxes ao invés do Drag & Drop.
+final attendanceConfirmedProvider = StateProvider<bool>((ref) => false);
+
 class TeamDistributionNotifier
     extends StateNotifier<Map<int, List<PlayerModel>>> {
   TeamDistributionNotifier()
       : super({0: [], 1: [], 2: [], 3: []});
+
+  /// Inicializa o mapa de times com a quantidade correta de entradas vazias.
+  void initialize(int teamCount) {
+    final map = <int, List<PlayerModel>>{};
+    for (int i = 0; i < teamCount; i++) {
+      map[i] = [];
+    }
+    state = map;
+  }
 
   /// Adiciona um jogador a um time específico.
   void addToTeam(int teamIndex, PlayerModel player) {
@@ -49,9 +70,34 @@ class TeamDistributionNotifier
     state = updated;
   }
 
-  /// Limpa todos os times.
-  void clearAll() {
-    state = {0: [], 1: [], 2: [], 3: []};
+  /// Limpa todos os times. Se [teamCount] for informado, recria o mapa
+  /// com a quantidade correta de times.
+  void clearAll({int? teamCount}) {
+    if (teamCount != null) {
+      initialize(teamCount);
+    } else {
+      state = {0: [], 1: [], 2: [], 3: []};
+    }
+  }
+
+  /// Distribui jogadores aleatoriamente entre os times.
+  /// Preserva jogadores já escalados manualmente.
+  /// Retorna a lista de jogadores que foram distribuídos.
+  List<PlayerModel> randomizePlayers(List<PlayerModel> availablePlayers) {
+    if (availablePlayers.isEmpty) return [];
+
+    final shuffled = List<PlayerModel>.from(availablePlayers)..shuffle();
+    final updated = Map<int, List<PlayerModel>>.from(state);
+
+    // Distribui em round-robin para manter os times balanceados
+    final teamCount = state.length;
+    for (int i = 0; i < shuffled.length; i++) {
+      final teamIndex = i % teamCount;
+      updated[teamIndex] = [...updated[teamIndex]!, shuffled[i]];
+    }
+
+    state = updated;
+    return shuffled;
   }
 }
 
@@ -71,6 +117,12 @@ class AvailablePlayersNotifier extends StateNotifier<List<PlayerModel>> {
   /// Retorna um jogador para a lista de disponíveis (foi removido do time).
   void addBack(PlayerModel player) {
     state = [...state, player];
+  }
+
+  /// Remove múltiplos jogadores da lista de disponíveis.
+  void removeAll(List<PlayerModel> playersToRemove) {
+    final idsToRemove = playersToRemove.map((p) => p.id).toSet();
+    state = state.where((p) => !idsToRemove.contains(p.id)).toList();
   }
 }
 
@@ -92,28 +144,67 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
     final playersAsync = ref.watch(activePlayersProvider);
     final teamDistribution = ref.watch(teamDistributionProvider);
     final availablePlayers = ref.watch(availablePlayersProvider);
+    final attendanceConfirmed = ref.watch(attendanceConfirmedProvider);
+
+    // Carrega a partida para obter a quantidade de times
+    final matchAsync = ref.watch(matchesProvider);
+    final match = matchAsync.when(
+      data: (matches) => matches.where((m) => m.id == widget.matchId).firstOrNull,
+      loading: () => null,
+      error: (e, st) => null,
+    );
+    final teamCount = match?.teamCount ?? 4;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Montar Times'),
+        title: attendanceConfirmed
+            ? const Text('Montar Times')
+            : const Text('Quem veio hoje?'),
         actions: [
-          // Botão para limpar todos os times
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Limpar times',
-            onPressed: () {
-              ref.read(teamDistributionProvider.notifier).clearAll();
-              // Recarrega jogadores disponíveis
-              final players = playersAsync.valueOrNull ?? [];
-              ref.read(availablePlayersProvider.notifier).initialize(players);
-            },
-          ),
-          // Botão para confirmar e iniciar a partida
-          IconButton(
-            icon: const Icon(Icons.check, color: AppTheme.gold),
-            tooltip: 'Confirmar times',
-            onPressed: () => _confirmTeams(context, teamDistribution),
-          ),
+          if (attendanceConfirmed) ...[
+            // Botão para editar a lista de presença
+            IconButton(
+              icon: const Icon(Icons.people_alt, color: AppTheme.gold),
+              tooltip: 'Editar presença',
+              onPressed: () {
+                ref
+                    .read(attendanceConfirmedProvider.notifier)
+                    .state = false;
+              },
+            ),
+            // Botão para randomizar times
+            IconButton(
+              icon: const Icon(Icons.shuffle, color: AppTheme.gold),
+              tooltip: 'Randomizar times',
+              onPressed: () => _randomizeTeams(context, ref),
+            ),
+            // Botão para limpar todos os times
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Limpar times',
+              onPressed: () {
+                ref.read(teamDistributionProvider.notifier).clearAll(
+                      teamCount: teamCount,
+                    );
+                // Recarrega jogadores disponíveis (apenas os presentes)
+                final rawPlayers = playersAsync.valueOrNull ?? [];
+                final players = rawPlayers.isEmpty ? mockPlayers : rawPlayers;
+                final presentIds = ref.read(matchAttendanceProvider);
+                final presentPlayers = players
+                    .where((p) => presentIds.contains(p.id))
+                    .toList();
+                ref
+                    .read(availablePlayersProvider.notifier)
+                    .initialize(presentPlayers);
+              },
+            ),
+            // Botão para confirmar e iniciar a partida
+            IconButton(
+              icon: const Icon(Icons.check, color: AppTheme.gold),
+              tooltip: 'Confirmar times',
+              onPressed: () => _confirmTeams(context, teamDistribution),
+            ),
+          ],
         ],
       ),
       body: playersAsync.when(
@@ -124,31 +215,248 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
           child: Text('Erro ao carregar jogadores: $error'),
         ),
         data: (players) {
+          // Fallback para dados mock quando o Supabase não está configurado
+          final allPlayers = players.isEmpty ? mockPlayers : players;
+
           // Inicializa os jogadores disponíveis apenas uma vez
           if (!_initialized) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
+              // Marca todos como presentes por padrão (facilita o uso)
+              ref.read(matchAttendanceProvider.notifier).state =
+                  allPlayers.map((p) => p.id).toSet();
+              // Inicializa disponíveis com TODOS (até confirmar a presença)
               ref
                   .read(availablePlayersProvider.notifier)
-                  .initialize(players);
+                  .initialize(allPlayers);
               _initialized = true;
             });
           }
 
+          // Fase 1: seleção de presença
+          if (!attendanceConfirmed) {
+            return _buildAttendanceSelection(context, ref, allPlayers, teamCount);
+          }
+
+          // Fase 2: montagem de times
           return _buildContent(
             context,
             availablePlayers,
             teamDistribution,
+            teamCount,
           );
         },
       ),
     );
   }
 
-  /// Conteúdo principal: jogadores disponíveis + 4 times.
+  /// Tela de seleção de presença: exibe todos os jogadores ativos
+  /// com checkbox para marcar quem realmente veio à pelada.
+  /// Facilita o uso: todos começam marcados, o usuário desmarca quem faltou.
+  Widget _buildAttendanceSelection(
+    BuildContext context,
+    WidgetRef ref,
+    List<PlayerModel> players,
+    int teamCount,
+  ) {
+    final presentIds = ref.watch(matchAttendanceProvider);
+    final presentCount = presentIds.length;
+
+    return Column(
+      children: [
+        // Header com contador de presentes
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppTheme.cardDark,
+            border: Border(
+              bottom: BorderSide(
+                color: AppTheme.gold.withValues(alpha: 0.15),
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.people_alt,
+                color: AppTheme.gold.withValues(alpha: 0.8),
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '$presentCount de ${players.length} jogadores presentes',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppTheme.gold.withValues(alpha: 0.9),
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+              const Spacer(),
+              // Botão para marcar todos
+              TextButton(
+                onPressed: () {
+                  ref.read(matchAttendanceProvider.notifier).state =
+                      players.map((p) => p.id).toSet();
+                },
+                child: const Text('Marcar todos'),
+              ),
+              // Botão para desmarcar todos
+              TextButton(
+                onPressed: () {
+                  ref.read(matchAttendanceProvider.notifier).state = {};
+                },
+                child: const Text('Desmarcar todos'),
+              ),
+            ],
+          ),
+        ),
+
+        // Grid de jogadores com checkbox
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.all(12),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 0.75,
+            ),
+            itemCount: players.length,
+            itemBuilder: (context, index) {
+              final player = players[index];
+              final isPresent = presentIds.contains(player.id);
+
+              return GestureDetector(
+                onTap: () {
+                  final current = Set<String>.from(presentIds);
+                  if (isPresent) {
+                    current.remove(player.id);
+                  } else {
+                    current.add(player.id);
+                  }
+                  ref.read(matchAttendanceProvider.notifier).state = current;
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: isPresent
+                        ? AppTheme.cardDark
+                        : AppTheme.cardDark.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isPresent
+                          ? AppTheme.gold.withValues(alpha: 0.4)
+                          : Colors.grey.withValues(alpha: 0.2),
+                      width: isPresent ? 2 : 1,
+                    ),
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      // Avatar do jogador
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Opacity(
+                          opacity: isPresent ? 1.0 : 0.4,
+                          child: CartoonPlayerAvatar(
+                            player: player,
+                            size: 70,
+                            showName: true,
+                          ),
+                        ),
+                      ),
+                      // Checkbox overlay no topo direito
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: isPresent
+                                ? AppTheme.gold
+                                : Colors.grey.withValues(alpha: 0.6),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.black,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              isPresent ? Icons.check : Icons.close,
+                              size: 14,
+                              color: isPresent
+                                  ? Colors.black
+                                  : Colors.white70,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+
+        // Botão de confirmar presença
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppTheme.cardDark,
+            border: Border(
+              top: BorderSide(
+                color: AppTheme.gold.withValues(alpha: 0.15),
+              ),
+            ),
+          ),
+          child: SafeArea(
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: presentCount >= teamCount
+                    ? () => _confirmAttendance(ref, players, teamCount)
+                    : null,
+                child: Text(
+                  presentCount >= teamCount
+                      ? 'Confirmar presença ($presentCount)'
+                      : 'Selecione pelo menos $teamCount jogadores',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Confirma a seleção de presença e inicializa a fase de montagem de times.
+  /// Filtra os jogadores disponíveis para apenas os presentes e reseta os times.
+  void _confirmAttendance(
+    WidgetRef ref,
+    List<PlayerModel> allPlayers,
+    int teamCount,
+  ) {
+    final presentIds = ref.read(matchAttendanceProvider);
+    final presentPlayers =
+        allPlayers.where((p) => presentIds.contains(p.id)).toList();
+
+    // Reseta os times com a quantidade correta de times
+    ref.read(teamDistributionProvider.notifier).clearAll(
+          teamCount: teamCount,
+        );
+
+    // Inicializa a área de disponíveis apenas com os presentes
+    ref.read(availablePlayersProvider.notifier).initialize(presentPlayers);
+
+    // Avança para a fase de montagem de times
+    ref.read(attendanceConfirmedProvider.notifier).state = true;
+  }
+
+  /// Conteúdo principal: jogadores disponíveis + N times.
   Widget _buildContent(
     BuildContext context,
     List<PlayerModel> available,
     Map<int, List<PlayerModel>> teams,
+    int teamCount,
   ) {
     return Column(
       children: [
@@ -157,9 +465,9 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
 
         const Divider(height: 1),
 
-        // Área dos 4 times (grade 2x2)
+        // Área dos N times (grade adaptativa)
         Expanded(
-          child: _buildTeamsGrid(context, teams),
+          child: _buildTeamsGrid(context, teams, teamCount),
         ),
       ],
     );
@@ -240,19 +548,20 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
     );
   }
 
-  /// Grade 2x2 com os 4 times.
+  /// Grade adaptativa com os N times.
   /// Cada time é um DragTarget que aceita jogadores arrastados.
   Widget _buildTeamsGrid(
     BuildContext context,
     Map<int, List<PlayerModel>> teams,
+    int teamCount,
   ) {
     return GridView.count(
-      crossAxisCount: 2,
+      crossAxisCount: teamCount <= 2 ? 2 : 2,
       padding: const EdgeInsets.all(8),
       mainAxisSpacing: 8,
       crossAxisSpacing: 8,
-      childAspectRatio: 0.7,
-      children: List.generate(4, (teamIndex) {
+      childAspectRatio: teamCount <= 2 ? 1.0 : 0.7,
+      children: List.generate(teamCount, (teamIndex) {
         return _TeamDropZone(
           teamIndex: teamIndex,
           teamName: AppConstants.teamColors[teamIndex],
@@ -272,6 +581,27 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
     );
   }
 
+  /// Randomiza a distribuição dos jogadores disponíveis entre os times.
+  /// Jogadores já escalados manualmente permanecem fixos.
+  void _randomizeTeams(BuildContext context, WidgetRef ref) {
+    final available = ref.read(availablePlayersProvider);
+    if (available.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Não há jogadores disponíveis para randomizar!'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    final distributed = ref
+        .read(teamDistributionProvider.notifier)
+        .randomizePlayers(available);
+
+    ref.read(availablePlayersProvider.notifier).removeAll(distributed);
+  }
+
   /// Valida e confirma a montagem dos times.
   void _confirmTeams(
     BuildContext context,
@@ -281,8 +611,9 @@ class _TeamSetupScreenState extends ConsumerState<TeamSetupScreen> {
     final hasEmptyTeam = teams.values.any((players) => players.isEmpty);
     if (hasEmptyTeam) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Todos os times precisam ter pelo menos 1 jogador!'),
+        SnackBar(
+          content: Text(
+              'Todos os ${teams.length} times precisam ter pelo menos 1 jogador!'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -399,16 +730,39 @@ class _TeamDropZone extends StatelessWidget {
                         alignment: WrapAlignment.center,
                         spacing: 4,
                         runSpacing: 4,
-                        children: players.map((player) {
+                        children: players.asMap().entries.map((entry) {
+                          final index = entry.key;
+                          final player = entry.value;
+                          final isCaptain = index == 0;
+
                           return GestureDetector(
                             // Toque longo para remover do time
                             onLongPress: () => onPlayerRemoved(player),
-                            child: CartoonPlayerAvatar(
-                              key: ValueKey(player.id),
-                              player: player,
-                              size: 60,
-                              teamColor: teamColor,
-                              showName: true,
+                            child: Stack(
+                              alignment: Alignment.topRight,
+                              children: [
+                                CartoonPlayerAvatar(
+                                  key: ValueKey(player.id),
+                                  player: player,
+                                  size: 60,
+                                  teamColor: teamColor,
+                                  showName: true,
+                                ),
+                                if (isCaptain)
+                                  Container(
+                                    padding: const EdgeInsets.all(2),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.gold,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: Colors.white, width: 1.5),
+                                    ),
+                                    child: const Icon(
+                                      Icons.star,
+                                      size: 12,
+                                      color: Colors.black,
+                                    ),
+                                  ),
+                              ],
                             ),
                           );
                         }).toList(),

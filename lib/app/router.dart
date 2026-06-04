@@ -14,6 +14,7 @@ import 'package:pelada_dos_amigos_cristaos/features/match/screens/new_match_scre
 import 'package:pelada_dos_amigos_cristaos/features/match/screens/match_detail_screen.dart';
 import 'package:pelada_dos_amigos_cristaos/features/teams/screens/team_setup_screen.dart';
 import 'package:pelada_dos_amigos_cristaos/features/awards/screens/awards_screen.dart';
+import 'package:pelada_dos_amigos_cristaos/features/awards/screens/award_celebration_screen.dart';
 import 'package:pelada_dos_amigos_cristaos/features/reports/screens/reports_screen.dart';
 import 'package:pelada_dos_amigos_cristaos/app/shell_screen.dart';
 
@@ -135,6 +136,19 @@ final GoRouter appRouter = GoRouter(
       parentNavigatorKey: _rootNavigatorKey,
       pageBuilder: (context, state) =>
           _slideUpPage(state: state, child: const AddPlayerScreen()),
+    ),
+    // Rota para tela de celebração pós-pelada — recebe List<AwardData> via extra
+    GoRoute(
+      path: '/matches/:matchId/celebration',
+      name: 'celebration',
+      parentNavigatorKey: _rootNavigatorKey,
+      pageBuilder: (context, state) {
+        final awards = state.extra! as List<AwardData>;
+        return _fadePage(
+          state: state,
+          child: AwardCelebrationScreen(awards: awards),
+        );
+      },
     ),
     // Rota para editar jogador existente — recebe PlayerModel via extra
     GoRoute(
